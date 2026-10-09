@@ -1,0 +1,10 @@
+[package]
+name = "airgap-toolkit"
+version = "0.1.0"
+edition = "2021"
+description = "sec-003: airgap toolkit — armored chunked export/import with per-chunk and payload hashes"
+
+[dependencies]
+base64 = "0.22"
+blake3 = "1"
+thiserror = "1"
