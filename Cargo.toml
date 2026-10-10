@@ -8,3 +8,6 @@ description = "sec-003: airgap toolkit — armored chunked export/import with pe
 base64 = "0.22"
 blake3 = "1"
 thiserror = "1"
+serde_json = "1"
+organelle-manifest = { path = "../../organelles/crates/organelle-manifest" }
+organelle-host = { path = "../../organelles/crates/organelle-host" }

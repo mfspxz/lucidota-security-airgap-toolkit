@@ -8,6 +8,8 @@
 use base64::prelude::*;
 use thiserror::Error;
 
+pub mod organelle;
+
 const MAGIC: &str = "AIRGAP1";
 /// Max raw bytes per chunk (base64 expands ~4/3; keeps chunks QR-sized).
 pub const DEFAULT_CHUNK_BYTES: usize = 800;
