@@ -189,15 +189,15 @@ mod tests {
         let exported = host
             .call(&ctx, "at", "export", serde_json::json!({"name": "payload1", "payload_b64": payload_b64}))
             .expect("export call");
-        let chunks: Vec<String> = serde_json::from_value(exported["chunks"].clone()).unwrap();
+        let chunks: Vec<String> = serde_json::from_value(exported.output["chunks"].clone()).unwrap();
         assert!(!chunks.is_empty());
 
         let imported = host
             .call(&ctx, "at", "import", serde_json::json!({"chunks": chunks}))
             .expect("import call");
-        assert_eq!(imported["payload_b64"], serde_json::json!(payload_b64));
-        assert_eq!(imported["name"], serde_json::json!("payload1"));
-        assert_eq!(imported["payload_hash"], exported["payload_hash"]);
+        assert_eq!(imported.output["payload_b64"], serde_json::json!(payload_b64));
+        assert_eq!(imported.output["name"], serde_json::json!("payload1"));
+        assert_eq!(imported.output["payload_hash"], exported.output["payload_hash"]);
 
         // tampered chunk set -> clean failure, still receipted
         let mut bad = chunks.clone();

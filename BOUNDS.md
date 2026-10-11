@@ -9,17 +9,27 @@ for sneakernet/QR transport.
 - Truncation / missing chunks (A8): `MissingChunk`, no partial reassembly.
 - Per-chunk corruption, whole-payload hash mismatch, duplicate chunks.
 - Shuffled chunk STRINGS (indices intact): reassembled correctly by design.
+- Index permutation / rewritten headers: CAUGHT (F-RT3 fix 2026-10-10) —
+  the per-chunk tag binds the full header (name, index, total, payload hash)
+  to the raw bytes; permuted or re-typed indices fail with
+  `ChunkHashMismatch`.
 - Anything wrong → fail closed, no partial output returned.
 
-## Known gap (F-RT3, found 2026-10-10, re-attack wave lane 2)
+## Known gap (F-RT3, found 2026-10-10, re-attack wave lane 2) — FIXED 2026-10-10 (fix lane)
 
-- **Index permutation is NOT caught:** the per-chunk BLAKE3 covers the raw
-  bytes only, not the header index. Rewriting embedded `i/total` indices and
-  recomputing the unkeyed payload hash yields an "internally-consistent" set
-  that imports cleanly with a corrupted payload. The old "Reordering caught"
-  bullet was wrong and has been removed. Fix direction: bind the index into
-  the per-chunk hash. Until fixed, treat adversarial transport as requiring
-  the out-of-band signature layer (see residual below).
+- ~~Index permutation is NOT caught~~ — fixed: the per-chunk tag is now
+  `BLAKE3("AIRGAP1-chunk-v2" || name || index u64 LE || total u64 LE ||
+  payload_hash || raw)` (`src/lib.rs::chunk_tag`), binding the full header
+  to the raw bytes. Rewriting embedded `i/total` indices now invalidates the
+  tag line and import fails closed with `ChunkHashMismatch` (probe a7 HELD,
+  re-attack wave 17/17 green). The "Reordering caught" bullet is reinstated
+  above: a permuted-index set no longer imports.
+- Wire-format consequence: exports made BEFORE this fix (tag = BLAKE3(raw)
+  only) are REJECTED by the new verifier. Re-export with the new code to
+  migrate. This is deliberate: silently accepting both tag schemes would
+  re-open the bypass (an attacker could ship old-scheme tags).
+- Scope: instance-only per R-1. Class closure needs a fresh adversarial
+  wave with mutated variants. Fix-verification: falsification.jsonl seq 259.
 
 ## What it does NOT catch (documented residuals)
 

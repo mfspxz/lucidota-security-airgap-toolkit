@@ -34,13 +34,46 @@ fn b3hex(data: &[u8]) -> String {
     blake3::hash(data).to_hex().to_string()
 }
 
+/// Per-chunk authentication tag (F-RT3 fix, 2026-10-10).
+///
+/// Binds the chunk's full header (magic domain, name, index, total,
+/// payload hash) to the raw bytes. Before this fix the tag covered the
+/// raw bytes only, so rewriting the embedded `i/total` indices and
+/// recomputing the unkeyed payload hash produced an "internally-consistent"
+/// permuted set that imported cleanly with a corrupted payload.
+/// A chunk tag is now valid only for the exact (name, index, total,
+/// payload-hash) header it was exported with: permuting indices or
+/// re-typing a header invalidates the tag line, and import fails closed
+/// with `ChunkHashMismatch`.
+///
+/// Residual (documented in BOUNDS.md): the tag is an unkeyed BLAKE3, so it
+/// is integrity, not authentication. An attacker who knows this v2 scheme
+/// can recompute a fully consistent forged set; adversarial transports
+/// still need the out-of-band signature layer.
+fn chunk_tag(name: &str, index: usize, total: usize, payload_hash: &str, raw: &[u8]) -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(b"AIRGAP1-chunk-v2\x00");
+    h.update(name.as_bytes());
+    h.update(b"\x00");
+    h.update(&(index as u64).to_le_bytes());
+    h.update(&(total as u64).to_le_bytes());
+    h.update(payload_hash.as_bytes());
+    h.update(b"\x00");
+    h.update(raw);
+    h.finalize().to_hex().to_string()
+}
+
 /// Export `payload` as armored chunks. Each chunk:
 ///
 /// ```text
 /// AIRGAP1 <name> <index>/<total> <payload_hash_hex>
 /// <base64 lines, 64 cols>
-/// <chunk_hash_hex>
+/// <chunk_tag_hex>   # BLAKE3 over (domain, name, index, total, payload_hash, raw)
 /// ```
+///
+/// Format note (2026-10-10, F-RT3 fix): the tag line is v2 — exports from
+/// before this fix (tag = BLAKE3(raw) only) are REJECTED by the new
+/// verifier. Re-export with the new code to migrate.
 pub fn export_armored(name: &str, payload: &[u8], chunk_bytes: usize) -> Vec<String> {
     assert!(!name.contains(|c: char| c.is_whitespace()), "name must be a single token");
     let chunk_bytes = chunk_bytes.max(1);
@@ -53,7 +86,7 @@ pub fn export_armored(name: &str, payload: &[u8], chunk_bytes: usize) -> Vec<Str
             let end = (start + chunk_bytes).min(payload.len());
             let raw = &payload[start..end];
             let b64 = BASE64_STANDARD.encode(raw);
-            let chunk_hash = b3hex(raw);
+            let chunk_tag = chunk_tag(name, i, total, &payload_hash, raw);
             let mut lines = vec![format!(
                 "{} {} {}/{} {}",
                 MAGIC, name, i, total, payload_hash
@@ -62,7 +95,7 @@ pub fn export_armored(name: &str, payload: &[u8], chunk_bytes: usize) -> Vec<Str
                 // base64 output is pure ASCII: char conversion is infallible by construction
                 lines.push(w.iter().map(|&b| b as char).collect());
             }
-            lines.push(chunk_hash);
+            lines.push(chunk_tag);
             lines.join("\n")
         })
         .collect()
@@ -110,10 +143,12 @@ pub fn import_armored(chunks: &[String]) -> Result<(String, Vec<u8>), AirgapErro
                 }
             }
         }
-        let given_chunk_hash = lines.pop().ok_or(AirgapError::BadFormat)?;
+        let given_chunk_tag = lines.pop().ok_or(AirgapError::BadFormat)?;
         let b64: String = lines[1..].concat();
         let raw = BASE64_STANDARD.decode(&b64).map_err(|_| AirgapError::BadFormat)?;
-        if b3hex(&raw) != given_chunk_hash {
+        // F-RT3: the tag binds the chunk's own header (index included), so a
+        // rewritten index invalidates the tag even when the bytes are intact.
+        if chunk_tag(header[1], idx, tot, header[3], &raw) != given_chunk_tag {
             return Err(AirgapError::ChunkHashMismatch(idx));
         }
         if slots[idx].is_some() {
@@ -239,10 +274,12 @@ mod tests {
 
     #[test]
     fn forged_payload_hash_detected() {
-        // attacker rewrites header payload-hash consistently but can't forge chunk content
+        // attacker rewrites header payload-hash consistently but can't forge chunk content.
+        // F-RT3 fix: the chunk tag binds the header payload_hash, so this forgery is now
+        // caught at the tag line (ChunkHashMismatch) before reassembly even runs.
         let chunks = export_armored("t", b"real data here", 4);
         let fake_hash = b3hex(b"something else");
-        let mut forged: Vec<String> = chunks
+        let forged: Vec<String> = chunks
             .iter()
             .map(|c| {
                 let mut lines: Vec<String> = c.lines().map(|s| s.to_string()).collect();
@@ -251,11 +288,9 @@ mod tests {
                 lines.join("\n")
             })
             .collect();
-        // also need per-chunk hashes to stay valid — they do; only the payload hash lies
-        let _ = &mut forged;
-        assert_eq!(
+        assert!(matches!(
             import_armored(&forged).unwrap_err(),
-            AirgapError::PayloadHashMismatch
-        );
+            AirgapError::ChunkHashMismatch(_)
+        ));
     }
 }

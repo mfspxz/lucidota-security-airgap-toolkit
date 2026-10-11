@@ -4,7 +4,13 @@
 Applies RIGOR-AUDIT.md findings R-1..R-12 to this repo.
 
 ## R-1 (instance-only fix claims; one book)
-N/A — no fix-verification claims exist in this repo.
+**Applied (fix lane, 2026-10-10).** F-RT3 fix-verification:
+`compute/falsification.jsonl` seq 259 (`kind=fix-verification`,
+`class_scope=instance-only`), linking probe
+`redteam/tests/reattack_wave2.rs::w2_a7_airgap_splice_mutated` and the
+seq-258 defect entry (`kind=claim-supersede`). Scope is INSTANCE-ONLY:
+class closure needs a fresh adversarial wave (not this lane). Original
+A7 instance receipt preserved untouched.
 
 ## R-2 (honest bounds)
 **Applied.** `BOUNDS.md` written: catches (splice, truncation, reorder,
@@ -57,8 +63,21 @@ in BOUNDS.md as an estimate, not a measurement.
 ## Commits
 N/A — not a git repository.
 
-## Test counts (measured 2026-10-10)
-`cargo test -p airgap-toolkit`: 12 passed, 0 failed (9 lib + 3 organelle)
+## Test counts (measured 2026-10-10, fix lane)
+`cargo test -p airgap-toolkit`: 12 passed, 0 failed (9 lib + 3 organelle).
+`cargo test -p redteam --test reattack_wave2`: 17 passed, 0 failed
+(15 HELD, 1 RESIDUAL-CONFIRMED, 1 FINDING-CONFIRMED; probe a7 HELD).
+
+## F-RT3 fix lane (2026-10-10, brutal-audit rollout round 2)
+`src/lib.rs::chunk_tag` — per-chunk tag binds the full header
+(`AIRGAP1-chunk-v2` domain, name, index u64 LE, total u64 LE, payload hash,
+raw bytes); `import_armored` verifies the tag against the chunk's own
+header. Index permutation now fails closed with `ChunkHashMismatch`.
+Wire format v2: pre-fix exports are rejected by the new verifier
+(re-export to migrate). Also fixed in this lane: pre-existing organelle
+test compile break (`CallOk` no longer indexable — use `.output`), and the
+`forged_payload_hash` test now expects `ChunkHashMismatch` (header forgery
+is caught at the tag line, before reassembly).
 
 ## Wont-fix list (R-4)
 None. No standing findings.
