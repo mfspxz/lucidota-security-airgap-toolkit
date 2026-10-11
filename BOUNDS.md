@@ -28,8 +28,13 @@ for sneakernet/QR transport.
   only) are REJECTED by the new verifier. Re-export with the new code to
   migrate. This is deliberate: silently accepting both tag schemes would
   re-open the bypass (an attacker could ship old-scheme tags).
-- Scope: instance-only per R-1. Class closure needs a fresh adversarial
-  wave with mutated variants. Fix-verification: falsification.jsonl seq 259.
+- Scope: CLASS CLOSED 2026-10-11 (brutal-audit round 3 lane 1): fresh
+  adversarial wave with a scheme-knowing attacker (recomputed v2 tags on
+  permuted indices, cross-export splice, tag truncation/extension,
+  total-field manipulation, name collision) — all HELD; original
+  reproducer replays fail-closed; independent sampling sweep 200/200
+  fail-closed. Falsification seq 262 (`kind=class-closure`), 4 policy
+  gates evidenced. No bypass found.
 
 ## What it does NOT catch (documented residuals)
 
